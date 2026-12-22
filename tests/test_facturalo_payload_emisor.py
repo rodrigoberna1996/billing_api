@@ -136,6 +136,68 @@ def test_build_omits_condiciones_de_pago_when_empty() -> None:
     assert "CondicionesDePago" not in payload_blank["Comprobante"]
 
 
+def _request_con_ubicaciones(nombres: list[str | None]) -> FacturifyCartaPorteRequest:
+    """Ejemplo con un Origen y N destinos; `nombres[0]` es el del origen."""
+    cp = _EXAMPLE["factura"]["Complemento"]["CartaPorte"]
+    base = cp["Ubicaciones"]["Ubicacion"]
+    origen = {**base[0], "NombreRemitenteDestinatario": nombres[0]}
+    # El ejemplo del DTO puede traer solo el Origen: se derivan los destinos de él.
+    destino_base = next(
+        (u for u in base if u["TipoUbicacion"] == "Destino"),
+        {**base[0], "TipoUbicacion": "Destino", "DistanciaRecorrida": 100},
+    )
+    destinos = [
+        {
+            **destino_base,
+            "IDUbicacion": f"DE{i:06d}",
+            "NombreRemitenteDestinatario": n,
+        }
+        for i, n in enumerate(nombres[1:], start=1)
+    ]
+    return FacturifyCartaPorteRequest.model_validate(
+        {
+            **_EXAMPLE,
+            "factura": {
+                **_EXAMPLE["factura"],
+                "Complemento": {
+                    **_EXAMPLE["factura"]["Complemento"],
+                    "CartaPorte": {**cp, "Ubicaciones": {"Ubicacion": [origen, *destinos]}},
+                },
+            },
+        }
+    )
+
+
+def test_build_sends_nombre_remitente_destinatario_to_xml() -> None:
+    request = _request_con_ubicaciones(["REMITENTE SA DE CV", "DESTINATARIO SA DE CV", None])
+    payload = _builder().build(request)
+    ubicaciones = payload["Comprobante"]["Complemento"][0]["CartaPorte31"]["Ubicaciones"]["Ubicacion"]
+
+    assert ubicaciones[0]["NombreRemitenteDestinatario"] == "REMITENTE SA DE CV"
+    assert ubicaciones[1]["NombreRemitenteDestinatario"] == "DESTINATARIO SA DE CV"
+    assert "NombreRemitenteDestinatario" not in ubicaciones[2]
+
+
+def test_build_campos_pdf_includes_nombre_and_all_destinos() -> None:
+    request = _request_con_ubicaciones(["REMITENTE SA DE CV", "DEST UNO", "DEST DOS"])
+    campos = _builder().build(request)["CamposPDF"]
+
+    assert campos["CartaPorte_Origen"].startswith("REMITENTE SA DE CV - ")
+    destinos = campos["CartaPorte_Destino"].split(" | ")
+    assert len(destinos) == 2
+    assert destinos[0].startswith("DEST UNO - ")
+    assert destinos[1].startswith("DEST DOS - ")
+
+
+def test_build_campos_pdf_without_nombre_keeps_address_only() -> None:
+    request = _request_con_ubicaciones([None, None])
+    campos = _builder().build(request)["CamposPDF"]
+
+    assert " - " not in campos["CartaPorte_Origen"]
+    assert " | " not in campos["CartaPorte_Destino"]
+    assert campos["CartaPorte_Destino"]
+
+
 def test_build_ignores_serie_folio_from_request() -> None:
     """Serie/Folio ya no se toman del formulario: los asigna billing_api
 
