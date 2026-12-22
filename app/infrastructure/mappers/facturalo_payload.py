@@ -494,11 +494,10 @@ class FacturaloPayloadBuilder:
         origen = next(
             (u for u in cp.Ubicaciones.Ubicacion if u.TipoUbicacion == "Origen"), None
         )
-        destino = next(
-            (u for u in cp.Ubicaciones.Ubicacion if u.TipoUbicacion == "Destino"), None
-        )
+        destinos = [u for u in cp.Ubicaciones.Ubicacion if u.TipoUbicacion == "Destino"]
 
         def _dir(u: UbicacionDTO | None) -> str:
+            """Texto para el PDF: 'RAZÓN SOCIAL - calle num municipio estado'."""
             if not u:
                 return ""
             d = u.Domicilio
@@ -508,7 +507,9 @@ class FacturaloPayloadBuilder:
             if d.Municipio:
                 parts.append(d.Municipio)
             parts.append(d.Estado)
-            return " ".join(p for p in parts if p)
+            direccion = " ".join(p for p in parts if p)
+            nombre = (u.NombreRemitenteDestinatario or "").strip()
+            return f"{nombre} - {direccion}" if nombre else direccion
 
         figura = (
             cp.FiguraTransporte.TiposFigura[0]
@@ -528,7 +529,8 @@ class FacturaloPayloadBuilder:
             "tipoComprobante": "CARTA PORTE",
             "Comentarios": "",
             "CartaPorte_Origen": _dir(origen),
-            "CartaPorte_Destino": _dir(destino),
+            # Con varios destinos se listan todos, separados por " | ".
+            "CartaPorte_Destino": " | ".join(_dir(u) for u in destinos),
             "CartaPorte_Conductor": figura.NombreFigura if figura else "",
             "CartaPorte_Placas": auto.IdentificacionVehicular.PlacaVM,
             "CartaPorte_Vehiculo": (
