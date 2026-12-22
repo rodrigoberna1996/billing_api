@@ -77,6 +77,20 @@ def _extract_data_block(response: dict | None) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _document_basename(doc: dict, cfdi_uuid: str) -> str:
+    """Nombre base de los archivos descargables: `{SERIE}_{FOLIO}_{UUID}` (p. ej. CCP_103_6F96...).
+
+    Si la factura no tiene serie o folio (facturas antiguas), se usa solo el UUID.
+    La serie se limpia a caracteres seguros para nombre de archivo.
+    """
+    uuid_part = cfdi_uuid.strip().upper()
+    serie = "".join(ch for ch in str(doc.get("serie") or "").strip() if ch.isalnum() or ch == "-")
+    folio = doc.get("folio")
+    if serie and folio is not None and str(folio).strip():
+        return f"{serie}_{str(folio).strip()}_{uuid_part}"
+    return uuid_part
+
+
 # ---------------------------------------------------------------------------
 # Background task — llama a FacturaloPlus y persiste el resultado
 # ---------------------------------------------------------------------------
@@ -653,7 +667,7 @@ async def get_invoice_pdf_endpoint(
         return Response(
             content=base64.b64decode(pdf_b64),
             media_type="application/pdf",
-            headers={"Content-Disposition": f'{disposition}; filename="factura_{cfdi_uuid}.pdf"'},
+            headers={"Content-Disposition": f'{disposition}; filename="{_document_basename(doc, cfdi_uuid)}.pdf"'},
         )
 
     raise HTTPException(
@@ -693,7 +707,7 @@ async def get_invoice_xml_endpoint(
     return Response(
         content=xml_content.encode("utf-8"),
         media_type="application/xml",
-        headers={"Content-Disposition": f'{disposition}; filename="factura_{cfdi_uuid}.xml"'},
+        headers={"Content-Disposition": f'{disposition}; filename="{_document_basename(doc, cfdi_uuid)}.xml"'},
     )
 
 
@@ -722,15 +736,16 @@ async def download_invoice_zip_endpoint(
             detail="No hay documentos disponibles para esta factura.",
         )
 
+    basename = _document_basename(doc, cfdi_uuid)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         if xml_content:
-            zf.writestr(f"{cfdi_uuid}.xml", xml_content.encode("utf-8"))
+            zf.writestr(f"{basename}.xml", xml_content.encode("utf-8"))
         if pdf_b64:
-            zf.writestr(f"{cfdi_uuid}.pdf", base64.b64decode(pdf_b64))
+            zf.writestr(f"{basename}.pdf", base64.b64decode(pdf_b64))
 
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="factura_{cfdi_uuid}.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="{basename}.zip"'},
     )
