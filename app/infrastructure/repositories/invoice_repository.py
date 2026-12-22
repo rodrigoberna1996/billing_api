@@ -162,7 +162,8 @@ class SQLAlchemyInvoiceRepository(InvoiceRepository):
         return result.first() is not None
 
     async def get_pac_response_by_cfdi_uuid(self, cfdi_uuid: str) -> dict | None:
-        """Carga solo los campos de documentos (pac_response, cfdi_xml, cfdi_pdf_b64) sin relaciones."""
+        """Carga los campos de documentos (pac_response, cfdi_xml, cfdi_pdf_b64) y serie/folio
+        (para el nombre de descarga) sin relaciones."""
         uuid_norm = cfdi_uuid.strip().upper()
         stmt = (
             select(models.InvoiceORM)
@@ -171,6 +172,8 @@ class SQLAlchemyInvoiceRepository(InvoiceRepository):
                 models.InvoiceORM.pac_response,
                 models.InvoiceORM.cfdi_xml,
                 models.InvoiceORM.cfdi_pdf_b64,
+                models.InvoiceORM.serie,
+                models.InvoiceORM.folio,
             ))
         )
         result = await self._session.execute(stmt)
@@ -181,6 +184,8 @@ class SQLAlchemyInvoiceRepository(InvoiceRepository):
             "pac_response": orm.pac_response or {},
             "cfdi_xml": orm.cfdi_xml,
             "cfdi_pdf_b64": orm.cfdi_pdf_b64,
+            "serie": orm.serie,
+            "folio": orm.folio,
         }
 
     def _to_domain(self, orm: models.InvoiceORM) -> Invoice:
